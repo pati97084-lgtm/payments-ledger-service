@@ -30,6 +30,11 @@ entry, so the books always add up.
   only be closed with a zero balance and no active holds.
 - **Currency rules.** Supported currencies are configurable and amounts are checked
   against each currency's minor units.
+- **Standing orders.** Daily, weekly or monthly transfers with an optional end date.
+  Monthly orders keep their day of the month (the 31st becomes the last day of short
+  months). A daily job pays everything due, each payment in its own transaction and
+  with an idempotency key per date, so a date can never be paid twice. Failed payments
+  are skipped and logged; three failures in a row suspend the order.
 
 ## Tech stack
 
@@ -72,6 +77,12 @@ docker compose up --build
 | `GET` | `/api/holds/{reference}` | Hold details |
 | `POST` | `/api/holds/{reference}/capture` | Capture all or part of a hold |
 | `POST` | `/api/holds/{reference}/release` | Release a hold |
+| `POST` | `/api/standing-orders` | Set up a recurring transfer |
+| `GET` | `/api/standing-orders/{reference}` | Standing order details |
+| `GET` | `/api/standing-orders/{reference}/runs` | Payment attempts, newest first |
+| `GET` | `/api/accounts/{id}/standing-orders` | Standing orders paid from an account |
+| `POST` | `/api/standing-orders/{reference}/pause` · `/resume` · `/cancel` | Order status |
+| `POST` | `/api/standing-orders/process?date=` | Operations: pay what is due (no future dates) |
 
 ### Example
 
@@ -86,6 +97,9 @@ curl -s -X POST localhost:8080/api/transactions/deposits \
 curl -s -X POST localhost:8080/api/transactions/transfers \
   -H 'Content-Type: application/json' -H 'Idempotency-Key: 4f7d0c9a-order-88' \
   -d '{"fromAccountId":1,"toAccountId":2,"amount":12.50,"description":"Lunch"}'
+
+curl -s -X POST localhost:8080/api/standing-orders -H 'Content-Type: application/json' \
+  -d '{"fromAccountId":1,"toAccountId":2,"amount":40.00,"frequency":"MONTHLY","startOn":"2027-03-31","description":"Gym"}'
 ```
 
 A transfer response lists both postings:
@@ -128,6 +142,8 @@ Errors use `application/problem+json`; insufficient funds include the numbers:
 | `ledger.default-hold-expiry` | `PT168H` | Lifetime of holds when the client sets none |
 | `ledger.hold-expiry-check-interval` | `PT1M` | How often expired holds are released |
 | `ledger.scheduling.enabled` | `true` | Turn background jobs off on extra instances |
+| `ledger.standing-orders.cron` | `0 0 6 * * *` | When standing orders are paid (UTC) |
+| `ledger.standing-orders.max-consecutive-failures` | `3` | Failures in a row before an order is suspended |
 
 ## Project layout
 
@@ -136,6 +152,7 @@ src/main/java/io/github/pati97084/ledger/
 ├── account/       Accounts, balances and account status
 ├── journal/       Posting engine, transactions, reversals, statements
 ├── hold/          Authorisation holds and the expiry job
+├── standingorder/ Recurring transfers and the daily payment run
 ├── idempotency/   Idempotency keys for safe retries
 ├── common/        Money rules, exceptions, paging
 ├── config/        Settings, clock, scheduling, OpenAPI metadata
@@ -149,7 +166,7 @@ mvn verify
 ```
 
 Domain unit tests, `@WebMvcTest` controller tests, service tests against the real
-schema (rolled back per test) and an HTTP flow test with real commits.
+schema (rolled back per test) and HTTP and scheduling tests with real commits.
 
 ## License
 
