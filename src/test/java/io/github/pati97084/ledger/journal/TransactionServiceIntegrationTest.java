@@ -171,16 +171,19 @@ class TransactionServiceIntegrationTest {
     }
 
     @Test
-    void frozenAccountsCannotSendMoney() {
+    void frozenAccountsCannotSendButCanReceive() {
         long alice = open("Alice", "USD");
         long bob = open("Bob", "USD");
         deposit(alice, "20.00");
+        deposit(bob, "5.00");
         accountService.freeze(alice);
 
         assertThatThrownBy(() -> transactions.transfer(new TransferRequest(alice, bob, new BigDecimal("5"), null), null))
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessageContaining("frozen");
-        transactions.transfer(new TransferRequest(bob, alice, new BigDecimal("0.01"), null), null);
+
+        transactions.transfer(new TransferRequest(bob, alice, new BigDecimal("1.00"), null), null);
+        assertThat(balanceOf(alice)).isEqualByComparingTo("21.00");
     }
 
     @Test
